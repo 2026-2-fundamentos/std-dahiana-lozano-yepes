@@ -1,3 +1,38 @@
+import json
+import math
+from pathlib import Path
+import re
+
+import pandas as pd
+
+
+REQUIRED_COLUMNS = [
+    "supplier_id",
+    "supplier",
+    "country",
+    "city",
+    "purchase_date",
+    "amount",
+    "discount",
+    "weight",
+    "units",
+    "unit_price",
+    "contact_email",
+]
+MISSING_TOKENS = {"", "N/A"}
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _is_invalid_numeric_unit(value):
+    if value in MISSING_TOKENS:
+        return False
+    try:
+        numeric = float(value)
+    except ValueError:
+        return False
+    return not math.isfinite(numeric) or numeric <= 0 or not numeric.is_integer()
+
+
 def main():
     """
     Antes de limpiar o analizar un conjunto de datos, un analista debe
@@ -48,4 +83,72 @@ def main():
         }
     """
 
-    raise NotImplementedError
+    base_dir = Path(__file__).resolve().parents[1]
+    input_path = base_dir / "data" / "ventas.csv.gz"
+    output_dir = base_dir / "submission"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / "data_quality_report.json"
+
+    df = pd.read_csv(input_path, dtype=str, keep_default_na=False)
+    df.columns = [
+        col.replace("\ufeff", "").strip().lower().replace(" ", "_")
+        for col in df.columns
+    ]
+
+    required_set = set(REQUIRED_COLUMNS)
+    actual_set = set(df.columns)
+
+    missing_required_columns = sorted(required_set - actual_set)
+    unexpected_columns = sorted(actual_set - required_set)
+
+    duplicate_supplier_id_row_count = (
+        int(df["supplier_id"].duplicated(keep=False).sum())
+        if "supplier_id" in df.columns
+        else 0
+    )
+
+    missing_value_count_by_column = {
+        col: int(df[col].isin(MISSING_TOKENS).sum()) for col in df.columns
+    }
+
+    invalid_email_count = (
+        int(
+            sum(
+                not EMAIL_PATTERN.match(value)
+                for value in df["contact_email"]
+            )
+        )
+        if "contact_email" in df.columns
+        else 0
+    )
+
+    invalid_unit_count = (
+        int(sum(_is_invalid_numeric_unit(value) for value in df["units"]))
+        if "units" in df.columns
+        else 0
+    )
+
+    country_values = (
+        sorted(df["country"].unique().tolist())
+        if "country" in df.columns
+        else []
+    )
+
+    report = {
+        "row_count": int(len(df)),
+        "column_count": int(len(df.columns)),
+        "missing_required_columns": missing_required_columns,
+        "unexpected_columns": unexpected_columns,
+        "duplicate_row_count": int(df.duplicated().sum()),
+        "duplicate_supplier_id_row_count": duplicate_supplier_id_row_count,
+        "missing_value_count_by_column": missing_value_count_by_column,
+        "invalid_email_count": invalid_email_count,
+        "invalid_unit_count": invalid_unit_count,
+        "country_values": country_values,
+    }
+
+    output_path.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return report

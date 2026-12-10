@@ -1,12 +1,13 @@
+from .lectura_datos import leer_datos
+
+
 def pregunta_05():
-    """
-    Para cada letra de la primera columna (`letter`), encuentre el valor
-    máximo y el valor mínimo de la segunda columna (`value`). Retorne una lista
-    de tuplas `(letra, máximo, mínimo)` ordenada alfabéticamente por la letra.
-
-    Ejemplo del formato de la respuesta:
-
-        [("A", 9, 2), ("B", 9, 1), ...]
-    """
-
-    raise NotImplementedError
+  filas = leer_datos()
+  valores = {}
+  for fila in filas:
+    letra = fila[0]
+    valor = int(fila[1])
+    valores.setdefault(letra, []).append(valor)
+  return [
+      (letra, max(vals), min(vals)) for letra, vals in sorted(valores.items())
+  ]

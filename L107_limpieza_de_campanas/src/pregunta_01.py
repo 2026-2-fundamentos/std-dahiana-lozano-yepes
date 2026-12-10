@@ -1,4 +1,21 @@
+from pathlib import Path
+
 import pandas as pd
+
+MONTH_MAP = {
+    "jan": "01",
+    "feb": "02",
+    "mar": "03",
+    "apr": "04",
+    "may": "05",
+    "jun": "06",
+    "jul": "07",
+    "aug": "08",
+    "sep": "09",
+    "oct": "10",
+    "nov": "11",
+    "dec": "12",
+}
 
 
 def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -43,4 +60,66 @@ def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    base_dir = Path(__file__).resolve().parents[1]
+    data_files = sorted((base_dir / "data").glob("bank-marketing-campaing-*.csv.gz"))
+    output_dir = base_dir / "submission"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_df = pd.concat(
+        (pd.read_csv(file_path) for file_path in data_files),
+        ignore_index=True,
+    )
+
+    client = raw_df[
+        [
+            "client_id",
+            "age",
+            "job",
+            "marital",
+            "education",
+            "credit_default",
+            "mortgage",
+        ]
+    ].copy()
+    client["job"] = (
+        client["job"]
+        .str.replace(".", "", regex=False)
+        .str.replace("-", "_", regex=False)
+    )
+    client["education"] = (
+        client["education"]
+        .str.replace(".", "_", regex=False)
+        .replace("unknown", pd.NA)
+    )
+    client["credit_default"] = (client["credit_default"] == "yes").astype(int)
+    client["mortgage"] = (client["mortgage"] == "yes").astype(int)
+
+    campaign = raw_df[
+        [
+            "client_id",
+            "number_contacts",
+            "contact_duration",
+            "previous_campaign_contacts",
+            "previous_outcome",
+            "campaign_outcome",
+        ]
+    ].copy()
+    campaign["previous_outcome"] = (
+        campaign["previous_outcome"] == "success"
+    ).astype(int)
+    campaign["campaign_outcome"] = (
+        campaign["campaign_outcome"] == "yes"
+    ).astype(int)
+    month_num = raw_df["month"].str.lower().map(MONTH_MAP)
+    day_num = raw_df["day"].astype(int).astype(str).str.zfill(2)
+    campaign["last_contact_date"] = "2022-" + month_num + "-" + day_num
+
+    economics = raw_df[
+        ["client_id", "cons_price_idx", "euribor_three_months"]
+    ].copy()
+
+    client.to_csv(output_dir / "client.csv", index=False)
+    campaign.to_csv(output_dir / "campaign.csv", index=False)
+    economics.to_csv(output_dir / "economics.csv", index=False)
+
+    return client, campaign, economics
